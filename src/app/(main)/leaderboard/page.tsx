@@ -30,23 +30,31 @@ export default function LeaderboardPage() {
             const { data: { user } } = await supabase.auth.getUser();
             if (user) setCurrentUserId(user.id);
 
-            const { data } = await supabase
+            const { data, error } = await supabase
                 .from("profiles")
-                .select("*")
-                .order("total_xp", { ascending: false })
-                .limit(20);
+                .select("id, email, total_xp, current_streak")
+                .order("total_xp", { ascending: false });
 
-            if (data) {
-                const mappedUsers: LeaderboardUser[] = (data as any[]).map((row: any) => ({
-                    id: row.id,
-                    display_name: row.display_name || row.name || "Anonymous",
-                    name: row.name,
-                    total_xp: row.total_xp || 0,
-                    current_level: row.current_level || row.level || row.cefr_level || "A1",
-                    level: row.level,
-                    cefr_level: row.cefr_level,
-                    current_streak: row.current_streak || 0,
-                }));
+            if (error) {
+                console.error("Leaderboard query error:", JSON.stringify(error, null, 2));
+                setUsers([]);
+            } else if (data) {
+                const mappedUsers: LeaderboardUser[] = (data as any[]).map((row: any) => {
+                    const emailName = typeof row.email === "string"
+                        ? row.email.split("@")[0]
+                        : "";
+
+                    return {
+                        id: row.id,
+                        display_name: emailName || "Anonymous",
+                        name: emailName || undefined,
+                        total_xp: row.total_xp || 0,
+                        current_level: "A1",
+                        level: undefined,
+                        cefr_level: undefined,
+                        current_streak: row.current_streak || 0,
+                    };
+                });
 
                 setUsers(mappedUsers);
             }
