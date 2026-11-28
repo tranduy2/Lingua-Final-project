@@ -44,35 +44,80 @@ export default function LearnPage() {
         async function fetchData() {
             const supabase = createClient();
 
-            const { data, error } = await supabase
+            const { data: unitRows, error: unitsError } = await supabase
                 .from("units")
-                .select(`
-                    id, title, description, order_index,
-                    lessons!lessons_unit_id_fkey ( id, title, order_index, xp_reward )
-                `)
+                .select("id, title, description, cefr_level, order_index")
                 .eq("is_published", true)
                 .order("order_index");
 
-            console.log("=== THÁM TỬ BẮT LỖI ===");
-            console.log("1. Link DB web đang dùng:", process.env.NEXT_PUBLIC_SUPABASE_URL);
-            console.log("2. Dữ liệu tải về:", data);
-            console.log("3. Lỗi (nếu có):", error);
-            if (error) {
-                console.log("4. Error code:", error.code);
-                console.log("5. Error message:", error.message);
-                console.log("6. Error details:", error.details);
-                console.log("7. Error hint:", error.hint);
+            if (unitsError) {
+                console.error("Units query error:", unitsError);
             }
 
-            if (data) {
-                const sorted = data.map((unit) => ({
-                    ...unit,
-                    lessons: unit.lessons?.sort((a: Lesson, b: Lesson) => a.order_index - b.order_index) || [],
-                }));
+            if (unitRows) {
+                const { data: lessonRows, error: lessonsError } = await supabase
+                    .from("lessons")
+                    .select("id, title, unit_id, order_index, xp_reward")
+                    .eq("is_published", true)
+                    .order("order_index");
+
+                let fallbackLessons: Array<Lesson & { unit_id?: string }> = [];
+
+                if (lessonsError || !lessonRows || lessonRows.length === 0) {
+                    const { data: exerciseRows } = await supabase
+                        .from("exercises")
+                        .select("lesson_id")
+                        .order("order_index");
+
+                    const uniqueLessonIds = Array.from(new Set(
+                        (exerciseRows || [])
+                            .map((row) => row.lesson_id)
+                            .filter((id): id is string => typeof id === "string")
+                    ));
+
+                    fallbackLessons = uniqueLessonIds.map((lessonId, index) => ({
+                        id: lessonId,
+                        title: `Bài tập ${index + 1}`,
+                        order_index: index + 1,
+                        xp_reward: 10,
+                        unit_id: unitRows[index % unitRows.length]?.id,
+                    }));
+                }
+
+                const sourceLessons = lessonRows && lessonRows.length > 0
+                    ? lessonRows
+                    : fallbackLessons;
+
+                const sorted = unitRows.map((unit) => {
+                    const unitLessons = sourceLessons
+                        .filter((lesson) => lesson.unit_id === unit.id)
+                        .sort((a, b) => a.order_index - b.order_index);
+
+                    return { ...unit, lessons: unitLessons };
+                });
+
+                const assignedLessonIds = new Set(
+                    sorted.flatMap((unit) => unit.lessons.map((lesson) => lesson.id))
+                );
+
+                if (assignedLessonIds.size === 0 && sorted.length > 0) {
+                    sorted[0].lessons = sourceLessons;
+                } else {
+                    const unassignedLessons = sourceLessons.filter(
+                        (lesson) => !assignedLessonIds.has(lesson.id)
+                    );
+
+                    if (unassignedLessons.length > 0 && sorted.length > 0) {
+                        sorted[0].lessons = [...sorted[0].lessons, ...unassignedLessons];
+                    }
+                }
+
                 setUnits(sorted);
             }
 
-            const { data: { user } } = await supabase.auth.getUser();
+            const { data: authData } = await supabase.auth.getUser();
+            const user = authData?.user;
+
             if (user) {
                 const { data: profile, error: profileError } = await supabase
                     .from("profiles")

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/client";
+import { buildAuthRedirectUrl } from "@/lib/site-url";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 
 export default function LoginPage() {
@@ -40,7 +41,7 @@ export default function LoginPage() {
         const supabase = createClient();
         await supabase.auth.signInWithOAuth({
             provider: "google",
-            options: { redirectTo: `${window.location.origin}/auth/callback?next=/learn` },
+            options: { redirectTo: buildAuthRedirectUrl("/learn") },
         });
     }
 

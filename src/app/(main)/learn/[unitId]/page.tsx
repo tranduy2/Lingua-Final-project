@@ -32,28 +32,44 @@ export default function UnitDetailPage() {
         async function fetchData() {
             const supabase = createClient();
 
-            // Fetch unit details
             const { data: unitData } = await supabase
                 .from("units")
-                .select("id, title, description")
+                .select("id, title, description, cefr_level")
                 .eq("id", unitId)
                 .single();
 
-            if (unitData) {
-                setUnit(unitData);
-            }
+            if (unitData) setUnit(unitData);
 
-            // Fetch lessons for this unit
-            const { data: lessonsData } = await supabase
+            const { data: lessonRows } = await supabase
                 .from("lessons")
                 .select("id, title, order_index, xp_reward, estimated_minutes")
                 .eq("unit_id", unitId)
                 .order("order_index");
 
-            if (lessonsData) {
-                setLessons(lessonsData);
+            if (lessonRows && lessonRows.length > 0) {
+                setLessons(lessonRows);
+                setLoading(false);
+                return;
             }
 
+            const { data: exerciseRows } = await supabase
+                .from("exercises")
+                .select("lesson_id, order_index")
+                .order("order_index");
+
+            const uniqueLessonIds = Array.from(new Set(
+                (exerciseRows || [])
+                    .map((row) => row.lesson_id)
+                    .filter((id): id is string => typeof id === "string")
+            ));
+
+            setLessons(uniqueLessonIds.map((lessonId, index) => ({
+                id: lessonId,
+                title: `Bài tập ${index + 1}`,
+                order_index: index + 1,
+                xp_reward: 10,
+                estimated_minutes: 5,
+            })));
             setLoading(false);
         }
 

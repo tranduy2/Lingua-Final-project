@@ -107,19 +107,17 @@ export default function LessonPage() {
         async function fetchData() {
             const supabase = createClient();
             
-            // Fetch user and hearts
+            // Fetch user and restore persisted hearts
             const { data: { user } } = await supabase.auth.getUser();
             if (user) {
                 setUserId(user.id);
-                
-                const { data: userData } = await supabase
-                    .from("users")
-                    .select("hearts")
-                    .eq("id", user.id)
-                    .single();
-                
-                if (userData && userData.hearts !== null) {
-                    setHearts(userData.hearts);
+
+                const storedHearts = window.localStorage.getItem(`lingua_hearts_${user.id}`);
+                if (storedHearts !== null) {
+                    const parsedHearts = Number.parseInt(storedHearts, 10);
+                    if (Number.isInteger(parsedHearts)) {
+                        setHearts(Math.max(0, Math.min(5, parsedHearts)));
+                    }
                 }
             }
             
@@ -205,6 +203,21 @@ export default function LessonPage() {
         }
     };
 
+    function updateHearts(nextHearts: number) {
+        const normalized = Math.max(0, Math.min(5, nextHearts));
+        setHearts(normalized);
+
+        if (userId) {
+            window.localStorage.setItem(`lingua_hearts_${userId}`, String(normalized));
+        }
+
+        if (normalized === 0) {
+            setShowOutOfHeartsModal(true);
+        }
+
+        return normalized;
+    }
+
     async function handleAnswer(answer: string) {
         if (!currentExercise) return;
         
@@ -257,20 +270,14 @@ export default function LessonPage() {
                 setAiFeedback(aiResult.feedback);
                 setAiDiff(aiResult.diff || []);
 
-                // Update hearts from API response
-                if (aiResult.remainingHearts !== undefined) {
-                    setHearts(aiResult.remainingHearts);
-                    
-                    // Show "Out of Hearts" modal if hearts reach 0
-                    if (aiResult.remainingHearts === 0) {
-                        setShowOutOfHeartsModal(true);
-                    }
-                }
-
                 if (aiResult.isCorrect) {
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
+                } else {
+                    updateHearts(hearts - 1);
                 }
+
+                // Keep the persisted client heart count unchanged on correct answers.
             } catch {
                 // Fallback to exact-match
                 const correct = answer.toLowerCase().trim() === correctAnswer.toLowerCase().trim();
@@ -280,8 +287,7 @@ export default function LessonPage() {
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
-                    const newHearts = Math.max(0, hearts - 1);
-                    setHearts(newHearts);
+                    const newHearts = updateHearts(hearts - 1);
                     if (newHearts === 0) {
                         setShowOutOfHeartsModal(true);
                     }
@@ -298,8 +304,7 @@ export default function LessonPage() {
                 setScore(score + 10);
                 setCorrectCount(correctCount + 1);
             } else {
-                const newHearts = Math.max(0, hearts - 1);
-                setHearts(newHearts);
+                const newHearts = updateHearts(hearts - 1);
                 if (newHearts === 0) {
                     setShowOutOfHeartsModal(true);
                 }
@@ -347,12 +352,21 @@ export default function LessonPage() {
             setAiFeedback("");
             setAiDiff([]);
         } else {
-            setLessonComplete(true);
             const supabase = createClient();
             const { data: { user } } = await supabase.auth.getUser();
+
             if (user) {
-                saveXpToProfile(user.id, score);
+                try {
+                    await saveXpToProfile(lessonId, score);
+                } catch (error) {
+                    console.error("Failed to save XP:", error);
+                    alert(
+                        `Bài học đã hoàn thành nhưng không thể lưu XP. ${error instanceof Error ? error.message : "Vui lòng thử lại."}`
+                    );
+                }
             }
+
+            setLessonComplete(true);
         }
     }
 
