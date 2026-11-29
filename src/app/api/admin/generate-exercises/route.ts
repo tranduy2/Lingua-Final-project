@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/api/admin-auth";
 
 interface GeneratedExercise {
     type: "multiple_choice" | "fill_blank" | "matching" | "listening" | "speaking" | "translation" | "word_order";
@@ -72,6 +73,9 @@ function extractAssistantText(payload: LmStudioChatCompletionResponse): string {
 
 export async function POST(request: Request) {
     try {
+        const { response: authResponse } = await requireAdmin();
+        if (authResponse) return authResponse;
+
         const body: GenerateRequest = await request.json();
         const { topic = "General English", level = "A1", count = 5 } = body;
 

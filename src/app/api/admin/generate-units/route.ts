@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/api/admin-auth";
 
 const SYSTEM_PROMPT = `You are an expert English curriculum designer.
 
@@ -45,6 +46,9 @@ function extractAssistantText(payload: LmStudioChatCompletionResponse): string {
 
 export async function POST(request: Request) {
   try {
+    const { response: authResponse } = await requireAdmin();
+    if (authResponse) return authResponse;
+
     const body: GenerateRequest = await request.json();
     const topic = (body.topic || "General English").trim();
     const level = (body.level || "A1").toUpperCase();
