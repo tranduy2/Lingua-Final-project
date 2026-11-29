@@ -31,32 +31,23 @@ export default function SmartReviewPage() {
         return;
       }
 
-      const { data } = await supabase
-        .from("user_weaknesses")
-        .select(`
-          id,
-          error_count,
-          last_tested_at,
-          grammar_rules (
-            id,
-            title,
-            explanation,
-            category
-          )
-        `)
-        .eq("user_id", user.id)
-        .order("error_count", { ascending: false });
+      const { data, error } = await supabase.rpc("get_adaptive_review");
 
-      if (data) {
-        // Normalize: Supabase may return the join as array or object
-        const normalized: WeaknessItem[] = data
-          .map((w: any) => ({
-            ...w,
-            grammar_rule: Array.isArray(w.grammar_rules)
-              ? w.grammar_rules[0] || null
-              : w.grammar_rules || null,
-          }))
-          .filter((w: WeaknessItem) => w.grammar_rule !== null);
+      if (error) {
+        console.error("Unable to load adaptive review:", error);
+        setWeaknesses([]);
+      } else if (Array.isArray(data)) {
+        const normalized: WeaknessItem[] = data.map((item: any) => ({
+          id: item.id,
+          error_count: item.error_count,
+          last_tested_at: item.last_tested_at,
+          grammar_rule: {
+            id: item.grammar_rule_id,
+            title: item.title,
+            explanation: item.explanation,
+            category: item.category,
+          },
+        }));
         setWeaknesses(normalized);
       }
 

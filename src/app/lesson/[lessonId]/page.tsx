@@ -220,6 +220,7 @@ export default function LessonPage() {
 
     async function handleAnswer(answer: string) {
         if (!currentExercise) return;
+        let answeredCorrect = false;
         
         // Prevent answering if out of hearts
         if (hearts <= 0) {
@@ -271,6 +272,7 @@ export default function LessonPage() {
                 setAiDiff(aiResult.diff || []);
 
                 if (aiResult.isCorrect) {
+                    answeredCorrect = true;
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
@@ -284,6 +286,7 @@ export default function LessonPage() {
                 setIsCorrect(correct);
                 setAiFeedback(correct ? "Correct! 🎉" : `The correct answer is "${correctAnswer}".`);
                 if (correct) {
+                    answeredCorrect = true;
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
@@ -301,6 +304,7 @@ export default function LessonPage() {
             setIsCorrect(correct);
 
             if (correct) {
+                answeredCorrect = true;
                 setScore(score + 10);
                 setCorrectCount(correctCount + 1);
             } else {
@@ -312,6 +316,15 @@ export default function LessonPage() {
         }
 
         setShowResult(true);
+
+        if (userId) {
+            const supabase = createClient();
+            await supabase.rpc("record_exercise_answer", {
+                p_exercise_id: currentExercise.id,
+                p_is_correct: answeredCorrect,
+                p_user_answer: answer,
+            });
+        }
 
         // Fetch grammar rule for wrong answers
         if (currentExercise.grammar_rule_id) {
@@ -333,7 +346,7 @@ export default function LessonPage() {
             }
 
             const { data: { user } } = await supabase.auth.getUser();
-            if (user && !isCorrect) {
+            if (user && !answeredCorrect) {
                 logUserWeakness(user.id, currentExercise.grammar_rule_id, currentExercise.id);
             }
         } else {

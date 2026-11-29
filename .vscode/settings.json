@@ -1,0 +1,5 @@
+{
+  "files.exclude": {
+    "supabase/migrations/017-add-five-sample-users.sql": true
+  }
+}

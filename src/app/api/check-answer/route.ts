@@ -154,24 +154,6 @@ export async function POST(request: Request) {
             );
         }
 
-        // If user is provided, handle hearts logic
-        if (userId) {
-            const supabase = await createClient();
-            
-            // Get current hearts
-            const { data: userData, error: fetchError } = await supabase
-                .from("users")
-                .select("hearts")
-                .eq("id", userId)
-                .single();
-            
-            if (fetchError) {
-                console.error("Error fetching user hearts:", fetchError);
-            } else if (userData) {
-                remainingHearts = userData.hearts || 5;
-            }
-        }
-
         const prompt = `${SYSTEM_PROMPT}
 
 Question: "${question || "N/A"}"
@@ -206,19 +188,7 @@ Evaluate the user's answer. Return ONLY the JSON object, nothing else. No markdo
 
         // Decrement hearts if wrong and user ID provided
         if (!parsed.isCorrect && userId) {
-            const supabase = await createClient();
-            const newHearts = Math.max(0, remainingHearts - 1);
-            
-            const { error: updateError } = await supabase
-                .from("users")
-                .update({ hearts: newHearts })
-                .eq("id", userId);
-            
-            if (updateError) {
-                console.error("Error updating hearts:", updateError);
-            } else {
-                remainingHearts = newHearts;
-            }
+            remainingHearts = Math.max(0, remainingHearts - 1);
         }
 
         return NextResponse.json({ ...parsed, remainingHearts });
@@ -229,21 +199,9 @@ Evaluate the user's answer. Return ONLY the JSON object, nothing else. No markdo
         if (userAnswer && correctAnswer) {
             const result = fallbackCheck(userAnswer, correctAnswer);
             
-            // Decrement hearts if wrong and user ID provided
+            // Hearts are tracked locally by the lesson page.
             if (!result.isCorrect && userId) {
-                const supabase = await createClient();
-                const newHearts = Math.max(0, remainingHearts - 1);
-                
-                const { error: updateError } = await supabase
-                    .from("users")
-                    .update({ hearts: newHearts })
-                    .eq("id", userId);
-                
-                if (updateError) {
-                    console.error("Error updating hearts:", updateError);
-                } else {
-                    remainingHearts = newHearts;
-                }
+                remainingHearts = Math.max(0, remainingHearts - 1);
             }
             
             return NextResponse.json({ ...result, remainingHearts });
