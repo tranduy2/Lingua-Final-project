@@ -39,6 +39,7 @@ export default function LearnPage() {
     const [loading, setLoading] = useState(true);
     const [userXp, setUserXp] = useState(0);
     const [streak, setStreak] = useState(0);
+    const [hearts, setHearts] = useState(5);
 
     useEffect(() => {
         async function fetchData() {
@@ -133,12 +134,25 @@ export default function LearnPage() {
                     setUserXp(profile.total_xp || 0);
                     setStreak(profile.current_streak || 0);
                 }
+
+                const heartsResponse = await fetch("/api/gamification/hearts");
+                if (heartsResponse.ok) {
+                    const heartsData = await heartsResponse.json();
+                    setHearts(heartsData.hearts);
+                }
             }
 
             setLoading(false);
         }
 
+        function handleHeartsUpdated(event: Event) {
+            const customEvent = event as CustomEvent<number>;
+            setHearts(customEvent.detail);
+        }
+
+        window.addEventListener("lingua-hearts-updated", handleHeartsUpdated);
         fetchData();
+        return () => window.removeEventListener("lingua-hearts-updated", handleHeartsUpdated);
     }, []);
 
     // Loading skeleton
@@ -188,7 +202,7 @@ export default function LearnPage() {
                     </div>
                     <div className="flex items-center gap-1.5">
                         <span className="text-lg">❤️</span>
-                        <span className="font-bold text-[#1A1C1E] dark:text-gray-200">5</span>
+                        <span className="font-bold text-[#1A1C1E] dark:text-gray-200">{hearts}</span>
                     </div>
                     <div className="w-9 h-9 rounded-full bg-[#3C83F6]/10 dark:bg-[#3C83F6]/20 flex items-center justify-center">
                         <span className="text-sm">👤</span>
