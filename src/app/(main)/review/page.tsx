@@ -8,6 +8,11 @@ interface WeaknessItem {
   id: string;
   error_count: number;
   last_tested_at: string;
+  question: string | null;
+  user_answer: string | null;
+  correct_answer: string | null;
+  review_note: string | null;
+  feedback_source: "ai" | "rule";
   grammar_rule: {
     id: string;
     title: string;
@@ -43,6 +48,11 @@ export default function SmartReviewPage() {
           id: item.id,
           error_count: item.error_count,
           last_tested_at: item.last_tested_at,
+          question: item.question || null,
+          user_answer: item.user_answer || null,
+          correct_answer: item.correct_answer || null,
+          review_note: item.review_note || null,
+          feedback_source: item.feedback_source === "ai" ? "ai" : "rule",
           grammar_rule: {
             id: item.grammar_rule_id,
             title: item.title,
@@ -161,13 +171,37 @@ export default function SmartReviewPage() {
                   <div className="px-4 pb-4 ml-6 border-t border-border">
                     <div className="pt-4">
                       <p className="text-xs font-medium text-muted-foreground mb-1">
-                        📖 Explanation
+                        📖 Quy tắc cần ôn
                       </p>
                       <p className="text-sm text-foreground leading-relaxed">
                         {rule.explanation}
                       </p>
+                      {item.question && (
+                        <div className="mt-4 space-y-3 rounded-lg bg-muted/40 p-3">
+                          <div>
+                            <p className="text-xs font-medium text-muted-foreground mb-1">Câu hỏi</p>
+                            <p className="text-sm text-foreground">{item.question}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-medium text-red-500 mb-1">Câu trả lời của bạn</p>
+                            <p className="text-sm text-foreground">{item.user_answer || "(để trống)"}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs font-medium text-green-600 dark:text-green-400 mb-1">Đáp án đúng</p>
+                            <p className="text-sm text-foreground">{item.correct_answer || "Chưa có đáp án lưu lại"}</p>
+                          </div>
+                        </div>
+                      )}
+                      {item.review_note && (
+                        <div className="mt-3 border-l-2 border-[#3C83F6] pl-3">
+                          <p className="text-xs font-medium text-muted-foreground mb-1">
+                            {item.feedback_source === "ai" ? "Nhận xét từ AI khi chấm" : "Gợi ý sửa"}
+                          </p>
+                          <p className="text-sm text-foreground leading-relaxed">{item.review_note}</p>
+                        </div>
+                      )}
                       <p className="text-xs text-muted-foreground mt-3">
-                        Last tested:{" "}
+                        Làm sai gần nhất: {" "}
                         {new Date(item.last_tested_at).toLocaleDateString("en-US", {
                           month: "short",
                           day: "numeric",

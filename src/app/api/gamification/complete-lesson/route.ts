@@ -14,17 +14,11 @@ export async function POST(request: Request) {
         }
 
         const body = await request.json();
-        const { lessonId, xpEarned } = body;
+        const { lessonId } = body;
 
-        if (
-            typeof lessonId !== "string" ||
-            !lessonId ||
-            !Number.isInteger(xpEarned) ||
-            xpEarned < 0 ||
-            xpEarned > 10000
-        ) {
+        if (typeof lessonId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(lessonId)) {
             return NextResponse.json(
-                { error: "Invalid lesson or XP value" },
+                { error: "Invalid lesson ID" },
                 { status: 400 }
             );
         }
@@ -33,7 +27,6 @@ export async function POST(request: Request) {
             "complete_lesson",
             {
                 p_lesson_id: lessonId,
-                p_xp_amount: xpEarned,
             }
         );
 

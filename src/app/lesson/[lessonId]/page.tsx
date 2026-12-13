@@ -13,7 +13,7 @@ import {
 } from "@/components/exercises/exercise-types";
 import { GrammarCard } from "@/components/feedback/grammar-card";
 import { logUserWeakness } from "@/lib/api/weakness-tracker";
-import { saveXpToProfile } from "@/lib/api/gamification";
+import { completeLesson } from "@/lib/api/gamification";
 
 interface LessonInfo {
     id: string;
@@ -233,6 +233,8 @@ export default function LessonPage() {
     async function handleAnswer(answer: string) {
         if (!currentExercise) return;
         let answeredCorrect = false;
+        let reviewNote = "";
+        let feedbackSource: "ai" | "rule" = "rule";
         
         // Prevent answering if out of hearts
         if (hearts <= 0) {
@@ -271,7 +273,6 @@ export default function LessonPage() {
                         userAnswer: answer,
                         correctAnswer,
                         grammarRuleExplanation: grammarRuleExplanation || undefined,
-                        userId,
                     }),
                 });
 
@@ -288,6 +289,8 @@ export default function LessonPage() {
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
+                    reviewNote = aiResult.feedback;
+                    feedbackSource = "ai";
                     await updateHearts();
                 }
 
@@ -302,6 +305,7 @@ export default function LessonPage() {
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
+                    reviewNote = "Câu trả lời chưa khớp với đáp án chuẩn. Hãy xem lại cấu trúc và cách dùng từ trong đáp án.";
                     const newHearts = await updateHearts();
                     if (newHearts === 0) {
                         setShowOutOfHeartsModal(true);
@@ -320,6 +324,7 @@ export default function LessonPage() {
                 setScore(score + 10);
                 setCorrectCount(correctCount + 1);
             } else {
+                reviewNote = "Lựa chọn chưa đúng. Hãy so sánh lựa chọn của bạn với đáp án chuẩn và ôn lại quy tắc liên quan.";
                 const newHearts = await updateHearts();
                 if (newHearts === 0) {
                     setShowOutOfHeartsModal(true);
@@ -333,7 +338,6 @@ export default function LessonPage() {
             const supabase = createClient();
             await supabase.rpc("record_exercise_answer", {
                 p_exercise_id: currentExercise.id,
-                p_is_correct: answeredCorrect,
                 p_user_answer: answer,
             });
         }
@@ -359,7 +363,17 @@ export default function LessonPage() {
 
             const { data: { user } } = await supabase.auth.getUser();
             if (user && !answeredCorrect) {
-                void logUserWeakness(user.id, currentExercise.grammar_rule_id, currentExercise.id);
+                try {
+                    await logUserWeakness(user.id, currentExercise.grammar_rule_id, currentExercise.id, {
+                        question: currentExercise.question,
+                        userAnswer: answer,
+                        correctAnswer,
+                        reviewNote: reviewNote || rule?.explanation || "Review the rule and compare your answer with the correct answer.",
+                        feedbackSource,
+                    });
+                } catch (error) {
+                    console.error("Failed to save Smart Review weakness:", error);
+                }
             }
         } else {
             setExplanation("");
@@ -368,7 +382,17 @@ export default function LessonPage() {
             const supabase = createClient();
             const { data: { user } } = await supabase.auth.getUser();
             if (user && !answeredCorrect) {
-                void logUserWeakness(user.id, null, currentExercise.id);
+                try {
+                    await logUserWeakness(user.id, null, currentExercise.id, {
+                        question: currentExercise.question,
+                        userAnswer: answer,
+                        correctAnswer,
+                        reviewNote: reviewNote || "Review the correct answer and compare it with your response.",
+                        feedbackSource,
+                    });
+                } catch (error) {
+                    console.error("Failed to save Smart Review weakness:", error);
+                }
             }
         }
     }
@@ -388,7 +412,8 @@ export default function LessonPage() {
 
             if (user) {
                 try {
-                    await saveXpToProfile(lessonId, score);
+                    const completion = await completeLesson(lessonId);
+                    setScore(completion.xpEarned ?? 0);
                 } catch (error) {
                     console.error("Failed to save XP:", error);
                     alert(

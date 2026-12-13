@@ -1,10 +1,7 @@
 import { createClient } from "@/lib/client";
 
 
-export async function saveXpToProfile(
-    lessonId: string,
-    xpEarned: number
-) {
+export async function completeLesson(lessonId: string) {
     const response = await fetch(
         "/api/gamification/complete-lesson",
         {
@@ -14,7 +11,6 @@ export async function saveXpToProfile(
             },
             body: JSON.stringify({
                 lessonId,
-                xpEarned,
             }),
         }
     );
