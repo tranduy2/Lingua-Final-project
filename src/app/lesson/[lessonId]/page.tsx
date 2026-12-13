@@ -107,17 +107,15 @@ export default function LessonPage() {
         async function fetchData() {
             const supabase = createClient();
             
-            // Fetch user and restore persisted hearts
+            // Load server-owned daily hearts.
             const { data: { user } } = await supabase.auth.getUser();
             if (user) {
                 setUserId(user.id);
 
-                const storedHearts = window.localStorage.getItem(`lingua_hearts_${user.id}`);
-                if (storedHearts !== null) {
-                    const parsedHearts = Number.parseInt(storedHearts, 10);
-                    if (Number.isInteger(parsedHearts)) {
-                        setHearts(Math.max(0, Math.min(5, parsedHearts)));
-                    }
+                const heartsResponse = await fetch("/api/gamification/hearts");
+                if (heartsResponse.ok) {
+                    const heartsData = await heartsResponse.json();
+                    setHearts(heartsData.hearts);
                 }
             }
             
@@ -203,13 +201,27 @@ export default function LessonPage() {
         }
     };
 
-    function updateHearts(nextHearts: number) {
-        const normalized = Math.max(0, Math.min(5, nextHearts));
-        setHearts(normalized);
+    async function updateHearts() {
+        let nextHearts = Math.max(0, hearts - 1);
 
         if (userId) {
-            window.localStorage.setItem(`lingua_hearts_${userId}`, String(normalized));
+            try {
+                const response = await fetch("/api/gamification/hearts", { method: "POST" });
+                if (response.ok) {
+                    const result = await response.json();
+                    nextHearts = result.hearts;
+                } else {
+                    const refreshed = await fetch("/api/gamification/hearts");
+                    if (refreshed.ok) nextHearts = (await refreshed.json()).hearts;
+                }
+            } catch (error) {
+                console.error("Unable to sync hearts:", error);
+            }
         }
+
+        const normalized = Math.max(0, Math.min(5, nextHearts));
+        setHearts(normalized);
+        window.dispatchEvent(new CustomEvent("lingua-hearts-updated", { detail: normalized }));
 
         if (normalized === 0) {
             setShowOutOfHeartsModal(true);
@@ -276,7 +288,7 @@ export default function LessonPage() {
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
-                    updateHearts(hearts - 1);
+                    await updateHearts();
                 }
 
                 // Keep the persisted client heart count unchanged on correct answers.
@@ -290,7 +302,7 @@ export default function LessonPage() {
                     setScore(score + 10);
                     setCorrectCount(correctCount + 1);
                 } else {
-                    const newHearts = updateHearts(hearts - 1);
+                    const newHearts = await updateHearts();
                     if (newHearts === 0) {
                         setShowOutOfHeartsModal(true);
                     }
@@ -308,7 +320,7 @@ export default function LessonPage() {
                 setScore(score + 10);
                 setCorrectCount(correctCount + 1);
             } else {
-                const newHearts = updateHearts(hearts - 1);
+                const newHearts = await updateHearts();
                 if (newHearts === 0) {
                     setShowOutOfHeartsModal(true);
                 }
@@ -347,11 +359,17 @@ export default function LessonPage() {
 
             const { data: { user } } = await supabase.auth.getUser();
             if (user && !answeredCorrect) {
-                logUserWeakness(user.id, currentExercise.grammar_rule_id, currentExercise.id);
+                void logUserWeakness(user.id, currentExercise.grammar_rule_id, currentExercise.id);
             }
         } else {
             setExplanation("");
             setGrammarModal(null);
+
+            const supabase = createClient();
+            const { data: { user } } = await supabase.auth.getUser();
+            if (user && !answeredCorrect) {
+                void logUserWeakness(user.id, null, currentExercise.id);
+            }
         }
     }
 
@@ -448,7 +466,6 @@ export default function LessonPage() {
                                 setCurrentIndex(0);
                                 setScore(0);
                                 setCorrectCount(0);
-                                setHearts(5);
                                 setShowResult(false);
                                 setLessonComplete(false);
                                 setExplanation("");

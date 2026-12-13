@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { createClient } from "@/lib/client";
 
 export function Header() {
-    const [stats, setStats] = useState({ streak: 0, xp: 0 });
+    const [stats, setStats] = useState({ streak: 0, xp: 0, hearts: 5 });
 
     useEffect(() => {
         async function fetchStats() {
@@ -22,12 +22,38 @@ export function Header() {
                     setStats({
                         streak: data.current_streak || 0,
                         xp: data.total_xp || 0,
+                        hearts: 5,
                     });
+                }
+
+                const heartsResponse = await fetch("/api/gamification/hearts");
+                if (heartsResponse.ok) {
+                    const heartsData = await heartsResponse.json();
+                    setStats((current) => ({ ...current, hearts: heartsData.hearts }));
                 }
             }
         }
 
         fetchStats();
+
+        function handleHeartsUpdated(event: Event) {
+            const customEvent = event as CustomEvent<number>;
+            setStats((current) => ({ ...current, hearts: customEvent.detail }));
+        }
+
+        async function refreshHearts() {
+            const response = await fetch("/api/gamification/hearts");
+            if (!response.ok) return;
+            const result = await response.json();
+            setStats((current) => ({ ...current, hearts: result.hearts }));
+        }
+
+        window.addEventListener("lingua-hearts-updated", handleHeartsUpdated);
+        window.addEventListener("focus", refreshHearts);
+        return () => {
+            window.removeEventListener("lingua-hearts-updated", handleHeartsUpdated);
+            window.removeEventListener("focus", refreshHearts);
+        };
     }, []);
 
     return (
@@ -42,6 +68,11 @@ export function Header() {
                 <div className="flex items-center gap-2">
                     <span className="text-xl">⚡</span>
                     <span className="font-bold text-yellow-500">{stats.xp}</span>
+                </div>
+                {/* Daily hearts */}
+                <div className="flex items-center gap-2" aria-label={`${stats.hearts} hearts remaining`}>
+                    <span className="text-xl">❤️</span>
+                    <span className="font-bold text-red-500">{stats.hearts}/5</span>
                 </div>
             </div>
 

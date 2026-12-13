@@ -137,13 +137,10 @@ async function callLmStudio(messages: Array<{ role: "system" | "user"; content: 
 export async function POST(request: Request) {
     let userAnswer = "";
     let correctAnswer = "";
-    let remainingHearts = 5;
-    let userId = "";
 
     try {
         const body = await request.json();
         const { question, grammarRuleExplanation } = body;
-        userId = body.userId || "";
         userAnswer = body.userAnswer || "";
         correctAnswer = body.correctAnswer || "";
 
@@ -186,12 +183,7 @@ Evaluate the user's answer. Return ONLY the JSON object, nothing else. No markdo
             throw new Error("Invalid response structure");
         }
 
-        // Decrement hearts if wrong and user ID provided
-        if (!parsed.isCorrect && userId) {
-            remainingHearts = Math.max(0, remainingHearts - 1);
-        }
-
-        return NextResponse.json({ ...parsed, remainingHearts });
+        return NextResponse.json(parsed);
     } catch (error) {
         console.error("LM Studio API error:", error);
 
@@ -199,12 +191,7 @@ Evaluate the user's answer. Return ONLY the JSON object, nothing else. No markdo
         if (userAnswer && correctAnswer) {
             const result = fallbackCheck(userAnswer, correctAnswer);
             
-            // Hearts are tracked locally by the lesson page.
-            if (!result.isCorrect && userId) {
-                remainingHearts = Math.max(0, remainingHearts - 1);
-            }
-            
-            return NextResponse.json({ ...result, remainingHearts });
+            return NextResponse.json(result);
         }
         return NextResponse.json(
             { error: "Failed to process request" },

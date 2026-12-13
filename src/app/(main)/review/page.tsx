@@ -19,6 +19,7 @@ interface WeaknessItem {
 export default function SmartReviewPage() {
   const [weaknesses, setWeaknesses] = useState<WeaknessItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export default function SmartReviewPage() {
 
       if (error) {
         console.error("Unable to load adaptive review:", error);
+        setErrorMessage(error.message || "Unable to load adaptive review");
         setWeaknesses([]);
       } else if (Array.isArray(data)) {
         const normalized: WeaknessItem[] = data.map((item: any) => ({
@@ -81,7 +83,11 @@ export default function SmartReviewPage() {
         Focus on the grammar rules you struggle with the most.
       </p>
 
-      {weaknesses.length === 0 ? (
+      {errorMessage ? (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+          {errorMessage}
+        </div>
+      ) : weaknesses.length === 0 ? (
         <div className="text-center py-16">
           <div className="text-6xl mb-4">✨</div>
           <h2 className="text-xl font-bold text-foreground mb-2">No weaknesses found!</h2>
