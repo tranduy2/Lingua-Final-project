@@ -11,6 +11,7 @@ export interface DictionaryEntry {
 export interface DictionaryResult {
     data: DictionaryEntry | null;
     error: string | null;
+    suggestion?: string | null;
 }
 
 export async function lookupWord(
@@ -29,6 +30,7 @@ export async function lookupWord(
             return {
                 data: null,
                 error: errorData?.error || "Failed to look up word.",
+                suggestion: errorData?.suggestion || null,
             };
         }
 

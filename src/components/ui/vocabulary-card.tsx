@@ -12,6 +12,7 @@ export function VocabularyCard({ word, userLevel = "A1" }: VocabularyCardProps) 
     const [entry, setEntry] = useState<DictionaryEntry | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [suggestion, setSuggestion] = useState<string | null>(null);
 
     function speakText(text: string, lang = "en-US") {
         if (typeof window === "undefined" || !window.speechSynthesis || !text.trim()) return;
@@ -26,14 +27,29 @@ export function VocabularyCard({ word, userLevel = "A1" }: VocabularyCardProps) 
     useEffect(() => {
         setLoading(true);
         setError(null);
+        setSuggestion(null);
         setEntry(null);
 
         lookupWord(word, userLevel).then((result) => {
             setEntry(result.data);
             setError(result.error);
+            setSuggestion(result.suggestion || null);
             setLoading(false);
         });
     }, [word, userLevel]);
+
+    async function lookupSuggestion(suggestedWord: string) {
+        setLoading(true);
+        setError(null);
+        setSuggestion(null);
+        setEntry(null);
+
+        const result = await lookupWord(suggestedWord, userLevel);
+        setEntry(result.data);
+        setError(result.error);
+        setSuggestion(result.suggestion || null);
+        setLoading(false);
+    }
 
     // Loading state
     if (loading) {
@@ -58,6 +74,15 @@ export function VocabularyCard({ word, userLevel = "A1" }: VocabularyCardProps) 
                     <div>
                         <h3 className="font-semibold text-[#1A1C1E] dark:text-white mb-1">{word}</h3>
                         <p className="text-sm text-red-500">{error || "Word not found"}</p>
+                        {suggestion && (
+                            <button
+                                type="button"
+                                onClick={() => lookupSuggestion(suggestion)}
+                                className="mt-3 px-3 py-1.5 rounded-lg bg-[#3C83F6]/10 text-[#3C83F6] text-sm font-semibold hover:bg-[#3C83F6]/20"
+                            >
+                                Look up suggestion: {suggestion}
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>

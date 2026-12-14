@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { lookupWord } from "@/lib/api/dictionary";
 import { VocabularyCard } from "@/components/ui/vocabulary-card";
 
 const CEFR_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
@@ -12,7 +11,6 @@ export default function DictionaryPage() {
     const [searchedWord, setSearchedWord] = useState("");
     const [searchedLevel, setSearchedLevel] = useState<(typeof CEFR_LEVELS)[number]>("A1");
     const [hasSearched, setHasSearched] = useState(false);
-    const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     async function handleLookup() {
@@ -25,22 +23,10 @@ export default function DictionaryPage() {
             return;
         }
 
-        setIsLoading(true);
         setError(null);
         setHasSearched(true);
-
-        const result = await lookupWord(normalizedWord, level);
-
-        if (result.error || !result.data) {
-            setError(result.error || "Unable to fetch dictionary data.");
-            setSearchedWord("");
-            setIsLoading(false);
-            return;
-        }
-
-        setSearchedWord(result.data.word || normalizedWord);
+        setSearchedWord(normalizedWord);
         setSearchedLevel(level);
-        setIsLoading(false);
     }
 
     return (
@@ -90,10 +76,9 @@ export default function DictionaryPage() {
 
                     <button
                         onClick={handleLookup}
-                        disabled={isLoading}
-                        className="h-12 px-6 rounded-xl font-semibold bg-[#3C83F6] text-white hover:bg-[#2B6FE0] disabled:opacity-70 disabled:cursor-not-allowed transition-colors"
+                        className="h-12 px-6 rounded-xl font-semibold bg-[#3C83F6] text-white hover:bg-[#2B6FE0] transition-colors"
                     >
-                        {isLoading ? "Looking up..." : "Lookup"}
+                        Lookup
                     </button>
                 </div>
             </div>
