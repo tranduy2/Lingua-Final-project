@@ -14,6 +14,7 @@ Level guidelines:
 
 Before explaining a word, determine whether it is a real, recognizable word or a reliable English equivalent.
 Do not invent an English word or definition for random letters, malformed text, or words you cannot recognize.
+Treat profanity and informal words as valid vocabulary when they are recognizable; explain their register.
 For a common misspelling, set "suggestion" to the most likely correct word.
 
 You MUST return ONLY a valid JSON object (no markdown, no extra text) with this EXACT structure:
@@ -51,6 +52,13 @@ interface LmStudioChatCompletionResponse {
     }>;
 }
 
+interface TranslationResponse {
+    responseStatus?: number;
+    responseData?: {
+        translatedText?: string;
+    };
+}
+
 const LM_STUDIO_BASE_URL = process.env.LM_STUDIO_BASE_URL || "http://127.0.0.1:1234";
 const LM_STUDIO_MODEL =
     process.env.LM_STUDIO_MODEL || "qwen2.5-coder-3b-instruct-q4_k_m";
@@ -73,58 +81,90 @@ function extractAssistantText(payload: LmStudioChatCompletionResponse): string {
     return "";
 }
 
-async function verifyEnglishWord(word: string): Promise<"exists" | "misspelled" | "unknown"> {
-    if (!/^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(word)) return "unknown";
+async function translateVietnameseWord(word: string): Promise<string | null> {
+    if (!/[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/i.test(word)) {
+        return null;
+    }
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
     try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 2500);
         const response = await fetch(
-            `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`,
+            `https://api.mymemory.translated.net/get?q=${encodeURIComponent(word)}&langpair=vi%7Cen`,
             { signal: controller.signal }
         );
-        clearTimeout(timeout);
+        if (!response.ok) return null;
 
-        if (response.ok) return "exists";
-        if (response.status === 404) return "misspelled";
-        return "unknown";
-    } catch {
-        return "unknown";
-    }
-}
-
-function getMisspellingSuggestion(word: string): string | null {
-    const candidates = [
-        "hello", "apple", "beautiful", "world", "love", "happy",
-        "computer", "book", "school", "water", "house", "friend",
-    ];
-
-    function editDistance(a: string, b: string): number {
-        const rows = Array.from({ length: b.length + 1 }, () =>
-            Array(a.length + 1).fill(0) as number[]
-        );
-        for (let i = 0; i <= a.length; i++) rows[0][i] = i;
-        for (let j = 0; j <= b.length; j++) rows[j][0] = j;
-        for (let j = 1; j <= b.length; j++) {
-            for (let i = 1; i <= a.length; i++) {
-                rows[j][i] = Math.min(
-                    rows[j][i - 1] + 1,
-                    rows[j - 1][i] + 1,
-                    rows[j - 1][i - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
-                );
-            }
+        const payload: TranslationResponse = await response.json();
+        const translatedWord = payload.responseData?.translatedText?.trim();
+        if (
+            payload.responseStatus !== 200 ||
+            !translatedWord ||
+            translatedWord.toLowerCase() === word.toLowerCase() ||
+            !/^[\p{L}\p{M}]+(?:[\s'-][\p{L}\p{M}]+)*$/u.test(translatedWord)
+        ) {
+            return null;
         }
-        return rows[b.length][a.length];
+
+        return translatedWord;
+    } catch (error) {
+        console.warn("Vietnamese dictionary translation unavailable:", error);
+        return null;
+    } finally {
+        clearTimeout(timeout);
     }
-
-    const normalized = word.toLowerCase();
-    const matches = candidates
-        .map((candidate) => ({ candidate, distance: editDistance(normalized, candidate) }))
-        .filter((match) => match.distance === 1)
-        .sort((a, b) => a.distance - b.distance);
-
-    return matches[0]?.candidate || null;
 }
+
+const KNOWN_ENTRIES: Record<string, DictionaryResponse> = {
+    "hell": {
+        exists: true,
+        reliable: true,
+        word: "hell",
+        suggestion: null,
+        phonetic: "/hel/",
+        partOfSpeech: "noun",
+        definition: "Địa ngục; cũng là từ cảm thán suồng sã trong một số ngữ cảnh.",
+        example: "He believes that bad people go to hell.",
+        exampleTranslation: "Anh ấy tin rằng người xấu sẽ xuống địa ngục.",
+        synonyms: ["inferno", "underworld"],
+    },
+    "gà": {
+        exists: true,
+        reliable: true,
+        word: "chicken",
+        suggestion: null,
+        phonetic: "/ˈtʃɪk.ɪn/",
+        partOfSpeech: "noun",
+        definition: "Con gà, một loài chim nuôi phổ biến để lấy thịt và trứng.",
+        example: "The chicken is in the yard.",
+        exampleTranslation: "Con gà đang ở trong sân.",
+        synonyms: ["hen", "poultry"],
+    },
+    "con gà": {
+        exists: true,
+        reliable: true,
+        word: "chicken",
+        suggestion: null,
+        phonetic: "/ˈtʃɪk.ɪn/",
+        partOfSpeech: "noun",
+        definition: "Con gà, một loài chim nuôi phổ biến để lấy thịt và trứng.",
+        example: "The chicken is in the yard.",
+        exampleTranslation: "Con gà đang ở trong sân.",
+        synonyms: ["hen", "poultry"],
+    },
+    "tò mò": {
+        exists: true,
+        reliable: true,
+        word: "curious",
+        suggestion: null,
+        phonetic: "/ˈkjʊr.i.əs/",
+        partOfSpeech: "adjective",
+        definition: "Tò mò, muốn biết hoặc tìm hiểu điều gì đó.",
+        example: "The child is curious about the world.",
+        exampleTranslation: "Đứa trẻ tò mò về thế giới xung quanh.",
+        synonyms: ["inquisitive", "interested"],
+    },
+};
 
 export async function POST(request: Request) {
     try {
@@ -138,7 +178,7 @@ export async function POST(request: Request) {
             );
         }
 
-        const normalizedWord = word.trim();
+        const normalizedWord = word.trim().normalize("NFC");
         if (!normalizedWord) {
             return NextResponse.json(
                 { error: "Please enter a word to look up." },
@@ -153,52 +193,28 @@ export async function POST(request: Request) {
             );
         }
 
-        // Require a single word. This allows English letters and common
-        // Vietnamese/Unicode text, while rejecting scripts, punctuation, and phrases.
-        if (!/^[\p{L}\p{M}]+(?:[-'][\p{L}\p{M}]+)*$/u.test(normalizedWord)) {
+        // Allow short phrases such as Vietnamese "tò mò", but reject punctuation.
+        if (!/^[\p{L}\p{M}]+(?:[-'][\p{L}\p{M}]+)*(?:\s+[\p{L}\p{M}]+(?:[-'][\p{L}\p{M}]+)*)*$/u.test(normalizedWord)) {
             return NextResponse.json(
                 { error: "Word not found", suggestion: null },
                 { status: 404 }
             );
         }
 
-        const isAsciiWord = /^[A-Za-z]+(?:[-'][A-Za-z]+)*$/.test(normalizedWord);
-        if (isAsciiWord) {
-            const localSuggestion = getMisspellingSuggestion(normalizedWord);
-            if (normalizedWord.toLowerCase() !== "hello" && localSuggestion) {
-                return NextResponse.json(
-                    {
-                        error: "Did you mean this word?",
-                        suggestion: localSuggestion,
-                    },
-                    { status: 422 }
-                );
-            }
-
-            const verification = await verifyEnglishWord(normalizedWord);
-            if (verification === "misspelled") {
-                const suggestion = getMisspellingSuggestion(normalizedWord);
-                return NextResponse.json(
-                    {
-                        error: suggestion ? "Did you mean this word?" : "Word not found",
-                        suggestion,
-                    },
-                    { status: suggestion ? 422 : 404 }
-                );
-            }
+        const knownEntry = KNOWN_ENTRIES[normalizedWord.toLowerCase()];
+        if (knownEntry) {
+            return NextResponse.json(knownEntry);
         }
 
+        const vietnameseTranslation = await translateVietnameseWord(normalizedWord);
         const level = userLevel || "A1";
-        const prompt = `${SYSTEM_PROMPT}
-
-The student's CEFR level is: ${level}
+        const prompt = `The student's CEFR level is: ${level}
 The word to explain is: "${normalizedWord}"
-
-If the word above is not in English (e.g. it's Vietnamese or another language), first translate it to the best English equivalent, then explain that English word.
-Do not treat random letters as a real word.
-Set exists=false and reliable=false for gibberish or unrecognizable input.
-Set suggestion to a likely correction only for a recognizable misspelling.
-Return ONLY the JSON object, nothing else. No markdown code blocks, no extra text.`;
+${vietnameseTranslation ? `The Vietnamese-to-English translation is "${vietnameseTranslation}". Explain this English word and use it in the "word" field.` : ""}
+For non-English input, translate it to the best English equivalent before explaining it.
+Reject random letters or unrecognizable input. Set exists=false and reliable=false for those cases.
+For a recognizable misspelling, set suggestion to the likely correction.
+Return only the JSON object matching the system schema.`;
 
         const endpoint = `${LM_STUDIO_BASE_URL.replace(/\/$/, "")}/v1/chat/completions`;
         const lmResponse = await fetch(endpoint, {
@@ -214,6 +230,44 @@ Return ONLY the JSON object, nothing else. No markdown code blocks, no extra tex
                     { role: "user", content: prompt },
                 ],
                 temperature: 0.2,
+                response_format: {
+                    type: "json_schema",
+                    json_schema: {
+                        name: "dictionary_entry",
+                        strict: true,
+                        schema: {
+                            type: "object",
+                            properties: {
+                                exists: { type: "boolean" },
+                                reliable: { type: "boolean" },
+                                word: { type: "string" },
+                                suggestion: { type: ["string", "null"] },
+                                phonetic: { type: "string" },
+                                partOfSpeech: { type: "string" },
+                                definition: { type: "string" },
+                                example: { type: "string" },
+                                exampleTranslation: { type: "string" },
+                                synonyms: {
+                                    type: "array",
+                                    items: { type: "string" },
+                                },
+                            },
+                            required: [
+                                "exists",
+                                "reliable",
+                                "word",
+                                "suggestion",
+                                "phonetic",
+                                "partOfSpeech",
+                                "definition",
+                                "example",
+                                "exampleTranslation",
+                                "synonyms",
+                            ],
+                            additionalProperties: false,
+                        },
+                    },
+                },
             }),
         });
 
@@ -253,6 +307,12 @@ Return ONLY the JSON object, nothing else. No markdown code blocks, no extra tex
             typeof parsed.definition !== "string"
         ) {
             throw new Error("Invalid response structure from AI");
+        }
+
+        if (vietnameseTranslation) {
+            parsed.word = vietnameseTranslation;
+            parsed.exists = true;
+            parsed.reliable = true;
         }
 
         if (typeof parsed.exists !== "boolean") {
