@@ -40,6 +40,7 @@ export default function LearnPage() {
     const [userXp, setUserXp] = useState(0);
     const [streak, setStreak] = useState(0);
     const [hearts, setHearts] = useState(5);
+    const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
 
     useEffect(() => {
         async function fetchData() {
@@ -120,6 +121,48 @@ export default function LearnPage() {
             const user = authData?.user;
 
             if (user) {
+                const { data: progressRows } = await supabase
+                    .from("user_lesson_progress")
+                    .select("lesson_id")
+                    .eq("user_id", user.id)
+                    .eq("status", "completed");
+
+                const { data: exerciseRows } = await supabase
+                    .from("exercises")
+                    .select("id, lesson_id");
+
+                const { data: exerciseProgressRows } = await supabase
+                    .from("user_exercise_progress")
+                    .select("exercise_id")
+                    .eq("user_id", user.id);
+
+                const completedIds = new Set(
+                    (progressRows || [])
+                        .map((progress) => progress.lesson_id)
+                        .filter((lessonId): lessonId is string => typeof lessonId === "string")
+                );
+                const attemptedExerciseIds = new Set(
+                    (exerciseProgressRows || [])
+                        .map((progress) => progress.exercise_id)
+                        .filter((exerciseId): exerciseId is string => typeof exerciseId === "string")
+                );
+
+                const exerciseIdsByLesson = new Map<string, string[]>();
+                for (const exercise of exerciseRows || []) {
+                    if (typeof exercise.lesson_id !== "string" || typeof exercise.id !== "string") continue;
+                    const ids = exerciseIdsByLesson.get(exercise.lesson_id) || [];
+                    ids.push(exercise.id);
+                    exerciseIdsByLesson.set(exercise.lesson_id, ids);
+                }
+
+                for (const [lessonId, exerciseIds] of exerciseIdsByLesson) {
+                    if (exerciseIds.length > 0 && exerciseIds.every((exerciseId) => attemptedExerciseIds.has(exerciseId))) {
+                        completedIds.add(lessonId);
+                    }
+                }
+
+                setCompletedLessonIds(completedIds);
+
                 const { data: profile, error: profileError } = await supabase
                     .from("profiles")
                     .select("total_xp, current_streak")
@@ -222,7 +265,7 @@ export default function LearnPage() {
                                     <p className="text-white/80 text-sm mt-0.5">{unit.description}</p>
                                 </div>
                                 <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                                    {unitIndex === 0 ? (
+                                        {unit.lessons.length > 0 && unit.lessons.every((lesson) => completedLessonIds.has(lesson.id)) ? (
                                         <svg className="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 20 20">
                                             <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                                         </svg>
@@ -237,6 +280,7 @@ export default function LearnPage() {
                         <div className="flex flex-col items-center py-2">
                             {unit.lessons.map((lesson, lessonIndex) => {
                                 const isCheckpoint = lessonIndex === unit.lessons.length - 1 && unit.lessons.length > 2;
+                                const isCompleted = completedLessonIds.has(lesson.id);
 
                                 return (
                                     <div key={lesson.id} className="flex flex-col items-center">
@@ -249,22 +293,34 @@ export default function LearnPage() {
                                         <Link href={`/lesson/${lesson.id}`} className="group relative">
                                             {isCheckpoint ? (
                                                 /* Trophy checkpoint node */
-                                                <div className="w-16 h-16 rounded-full bg-yellow-400 border-[3px] border-yellow-500 shadow-lg flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-xl cursor-pointer">
-                                                    <span className="text-2xl">🏆</span>
+                                                <div className={`w-16 h-16 rounded-full border-[3px] shadow-lg flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-xl cursor-pointer ${isCompleted ? "bg-green-500 border-green-600" : "bg-yellow-400 border-yellow-500"}`}>
+                                                    {isCompleted ? (
+                                                        <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
+                                                            <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                                                        </svg>
+                                                    ) : (
+                                                        <span className="text-2xl">🏆</span>
+                                                    )}
                                                 </div>
                                             ) : (
                                                 /* Star lesson node */
-                                                <div className="w-16 h-16 rounded-full bg-green-500 border-b-4 border-green-600 shadow-lg flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-xl cursor-pointer">
-                                                    <svg className="w-7 h-7 text-white" fill="currentColor" viewBox="0 0 24 24">
-                                                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                                                    </svg>
+                                                <div className={`w-16 h-16 rounded-full border-b-4 shadow-lg flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-xl cursor-pointer ${isCompleted ? "bg-blue-500 border-blue-600" : "bg-green-500 border-green-600"}`}>
+                                                    {isCompleted ? (
+                                                        <svg className="w-7 h-7 text-white" fill="currentColor" viewBox="0 0 20 20">
+                                                            <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                                                        </svg>
+                                                    ) : (
+                                                        <svg className="w-7 h-7 text-white" fill="currentColor" viewBox="0 0 24 24">
+                                                            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                                                        </svg>
+                                                    )}
                                                 </div>
                                             )}
 
                                             {/* Hover tooltip */}
                                             <div className="absolute left-1/2 -translate-x-1/2 -bottom-9 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
                                                 <span className="text-xs bg-gray-900 dark:bg-white text-white dark:text-gray-900 px-3 py-1.5 rounded-lg shadow-lg">
-                                                    {lesson.title}
+                                                    {isCompleted ? `✓ Đã hoàn thành — ${lesson.title}` : lesson.title}
                                                 </span>
                                             </div>
                                         </Link>

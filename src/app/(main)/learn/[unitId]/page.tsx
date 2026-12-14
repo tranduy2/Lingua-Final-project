@@ -26,7 +26,10 @@ export default function UnitDetailPage() {
 
     const [unit, setUnit] = useState<Unit | null>(null);
     const [lessons, setLessons] = useState<Lesson[]>([]);
+    const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
     const [loading, setLoading] = useState(true);
+    const completedCount = lessons.filter((lesson) => completedLessonIds.has(lesson.id)).length;
+    const unitProgress = lessons.length > 0 ? (completedCount / lessons.length) * 100 : 0;
 
     useEffect(() => {
         async function fetchData() {
@@ -48,28 +51,71 @@ export default function UnitDetailPage() {
 
             if (lessonRows && lessonRows.length > 0) {
                 setLessons(lessonRows);
-                setLoading(false);
-                return;
+            } else {
+                const { data: exerciseRows } = await supabase
+                    .from("exercises")
+                    .select("lesson_id, order_index")
+                    .order("order_index");
+
+                const uniqueLessonIds = Array.from(new Set(
+                    (exerciseRows || [])
+                        .map((row) => row.lesson_id)
+                        .filter((id): id is string => typeof id === "string")
+                ));
+
+                setLessons(uniqueLessonIds.map((lessonId, index) => ({
+                    id: lessonId,
+                    title: `Bài tập ${index + 1}`,
+                    order_index: index + 1,
+                    xp_reward: 10,
+                    estimated_minutes: 5,
+                })));
             }
 
-            const { data: exerciseRows } = await supabase
-                .from("exercises")
-                .select("lesson_id, order_index")
-                .order("order_index");
+            const { data: authData } = await supabase.auth.getUser();
+            if (authData?.user) {
+                const { data: progressRows } = await supabase
+                    .from("user_lesson_progress")
+                    .select("lesson_id")
+                    .eq("user_id", authData.user.id)
+                    .eq("status", "completed");
 
-            const uniqueLessonIds = Array.from(new Set(
-                (exerciseRows || [])
-                    .map((row) => row.lesson_id)
-                    .filter((id): id is string => typeof id === "string")
-            ));
+                const { data: exerciseRows } = await supabase
+                    .from("exercises")
+                    .select("id, lesson_id");
 
-            setLessons(uniqueLessonIds.map((lessonId, index) => ({
-                id: lessonId,
-                title: `Bài tập ${index + 1}`,
-                order_index: index + 1,
-                xp_reward: 10,
-                estimated_minutes: 5,
-            })));
+                const { data: exerciseProgressRows } = await supabase
+                    .from("user_exercise_progress")
+                    .select("exercise_id")
+                    .eq("user_id", authData.user.id);
+
+                const completedIds = new Set(
+                    (progressRows || [])
+                        .map((progress) => progress.lesson_id)
+                        .filter((lessonId): lessonId is string => typeof lessonId === "string")
+                );
+                const attemptedExerciseIds = new Set(
+                    (exerciseProgressRows || [])
+                        .map((progress) => progress.exercise_id)
+                        .filter((exerciseId): exerciseId is string => typeof exerciseId === "string")
+                );
+                const exerciseIdsByLesson = new Map<string, string[]>();
+
+                for (const exercise of exerciseRows || []) {
+                    if (typeof exercise.lesson_id !== "string" || typeof exercise.id !== "string") continue;
+                    const ids = exerciseIdsByLesson.get(exercise.lesson_id) || [];
+                    ids.push(exercise.id);
+                    exerciseIdsByLesson.set(exercise.lesson_id, ids);
+                }
+
+                for (const [lessonId, exerciseIds] of exerciseIdsByLesson) {
+                    if (exerciseIds.length > 0 && exerciseIds.every((exerciseId) => attemptedExerciseIds.has(exerciseId))) {
+                        completedIds.add(lessonId);
+                    }
+                }
+
+                setCompletedLessonIds(completedIds);
+            }
             setLoading(false);
         }
 
@@ -128,10 +174,13 @@ export default function UnitDetailPage() {
             <div className="mb-6 p-4 bg-gray-100 dark:bg-gray-800 rounded-xl">
                 <div className="flex justify-between text-sm mb-2">
                     <span className="text-gray-900 dark:text-white font-medium">Unit Progress</span>
-                    <span className="text-blue-500">0 / {lessons.length} lessons</span>
+                    <span className="text-blue-500">{completedCount} / {lessons.length} lessons</span>
                 </div>
                 <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                    <div className="h-full bg-blue-500 rounded-full w-0"></div>
+                    <div
+                        className="h-full bg-blue-500 rounded-full transition-all"
+                        style={{ width: `${unitProgress}%` }}
+                    ></div>
                 </div>
             </div>
 
@@ -143,15 +192,21 @@ export default function UnitDetailPage() {
                         <p>No lessons in this unit yet</p>
                     </div>
                 ) : (
-                    lessons.map((lesson, index) => (
-                        <Link
-                            key={lesson.id}
-                            href={`/lesson/${lesson.id}`}
-                            className="flex items-center gap-4 p-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl hover:border-blue-500 transition-colors"
-                        >
+                    lessons.map((lesson, index) => {
+                        const isCompleted = completedLessonIds.has(lesson.id);
+                        return (
+                            <Link
+                                key={lesson.id}
+                                href={`/lesson/${lesson.id}`}
+                                className={`flex items-center gap-4 p-4 bg-white dark:bg-gray-800 border rounded-xl transition-colors ${
+                                    isCompleted
+                                        ? "border-blue-500 dark:border-blue-500"
+                                        : "border-gray-200 dark:border-gray-700 hover:border-blue-500"
+                                }`}
+                            >
                             {/* Lesson number */}
-                            <div className="w-12 h-12 rounded-full bg-blue-500 text-white font-bold text-lg flex items-center justify-center">
-                                {index + 1}
+                            <div className={`w-12 h-12 rounded-full text-white font-bold text-lg flex items-center justify-center ${isCompleted ? "bg-blue-500" : "bg-gray-400 dark:bg-gray-600"}`}>
+                                {isCompleted ? "✓" : index + 1}
                             </div>
 
                             {/* Lesson info */}
@@ -165,8 +220,9 @@ export default function UnitDetailPage() {
 
                             {/* Arrow */}
                             <span className="text-gray-400">→</span>
-                        </Link>
-                    ))
+                            </Link>
+                        );
+                    })
                 )}
             </div>
         </div>
