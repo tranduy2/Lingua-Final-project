@@ -20,6 +20,12 @@ interface Unit {
     lessons: Lesson[];
 }
 
+interface LeaderboardUser {
+    id: string;
+    display_name: string;
+    total_xp: number;
+}
+
 function getQuestProgressClass(percent: number) {
     if (percent >= 100) return "w-full";
     if (percent >= 90) return "w-[90%]";
@@ -41,6 +47,10 @@ export default function LearnPage() {
     const [streak, setStreak] = useState(0);
     const [hearts, setHearts] = useState(5);
     const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
+    const [dailyXp, setDailyXp] = useState(0);
+    const [dailyExercises, setDailyExercises] = useState(0);
+    const [leaderboardUsers, setLeaderboardUsers] = useState<LeaderboardUser[]>([]);
+    const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
     useEffect(() => {
         async function fetchData() {
@@ -121,6 +131,8 @@ export default function LearnPage() {
             const user = authData?.user;
 
             if (user) {
+                setCurrentUserId(user.id);
+
                 const { data: progressRows } = await supabase
                     .from("user_lesson_progress")
                     .select("lesson_id")
@@ -176,6 +188,37 @@ export default function LearnPage() {
                 if (profile) {
                     setUserXp(profile.total_xp || 0);
                     setStreak(profile.current_streak || 0);
+                }
+
+                const now = new Date();
+                const today = [
+                    now.getFullYear(),
+                    String(now.getMonth() + 1).padStart(2, "0"),
+                    String(now.getDate()).padStart(2, "0"),
+                ].join("-");
+                const { data: dailyActivity } = await supabase
+                    .from("user_daily_activity")
+                    .select("xp_earned, exercises_completed")
+                    .eq("user_id", user.id)
+                    .eq("activity_date", today)
+                    .maybeSingle();
+
+                setDailyXp(dailyActivity?.xp_earned || 0);
+                setDailyExercises(dailyActivity?.exercises_completed || 0);
+
+                const { data: leaderboardData } = await supabase.rpc("get_leaderboard");
+                if (leaderboardData) {
+                    setLeaderboardUsers(
+                        (leaderboardData as Array<{
+                            id: string;
+                            display_name?: string;
+                            total_xp?: number;
+                        }>).slice(0, 3).map((row) => ({
+                            id: row.id,
+                            display_name: row.display_name || "Anonymous",
+                            total_xp: row.total_xp || 0,
+                        }))
+                    );
                 }
 
                 const heartsResponse = await fetch("/api/gamification/hearts");
@@ -351,10 +394,10 @@ export default function LearnPage() {
                         <div className="flex-1">
                             <div className="flex justify-between items-center">
                                 <span className="text-sm font-medium text-[#1A1C1E] dark:text-white">Earn 50 XP</span>
-                                <span className="text-xs text-[#75777F]">30/50</span>
+                                <span className="text-xs text-[#75777F]">{Math.min(dailyXp, 50)}/50</span>
                             </div>
                             <div className="h-2 bg-gray-200 dark:bg-[#2A2D35] rounded-full mt-1.5 overflow-hidden">
-                                <div className={`h-full bg-[#D06A00] rounded-full ${getQuestProgressClass(60)}`}></div>
+                                <div className={`h-full bg-[#D06A00] rounded-full ${getQuestProgressClass(Math.min(dailyXp / 50 * 100, 100))}`}></div>
                             </div>
                         </div>
                     </div>
@@ -367,10 +410,10 @@ export default function LearnPage() {
                         <div className="flex-1">
                             <div className="flex justify-between items-center">
                                 <span className="text-sm font-medium text-[#1A1C1E] dark:text-white">Speak 5 phrases</span>
-                                <span className="text-xs text-[#75777F]">1/5</span>
+                                <span className="text-xs text-[#75777F]">{Math.min(dailyExercises, 5)}/5</span>
                             </div>
                             <div className="h-2 bg-gray-200 dark:bg-[#2A2D35] rounded-full mt-1.5 overflow-hidden">
-                                <div className={`h-full bg-[#3C83F6] rounded-full ${getQuestProgressClass(20)}`}></div>
+                                <div className={`h-full bg-[#3C83F6] rounded-full ${getQuestProgressClass(Math.min(dailyExercises / 5 * 100, 100))}`}></div>
                             </div>
                         </div>
                     </div>
@@ -381,43 +424,45 @@ export default function LearnPage() {
                     <h3 className="font-bold text-[#1A1C1E] dark:text-white mb-4">Silver League</h3>
 
                     <div className="space-y-3">
-                        <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-gray-200 dark:bg-[#2A2D35] flex items-center justify-center text-sm">
-                                👤
-                            </div>
-                            <span className="flex-1 text-sm text-[#1A1C1E] dark:text-gray-300">David</span>
-                            <span className="text-sm font-bold text-[#1A1C1E] dark:text-white">1200 XP</span>
-                        </div>
-                        <div className="flex items-center gap-3 bg-[#3C83F6]/5 dark:bg-[#3C83F6]/10 -mx-2 px-2 py-2 rounded-xl">
-                            <div className="w-9 h-9 rounded-full bg-[#3C83F6] flex items-center justify-center text-sm text-white">
-                                👤
-                            </div>
-                            <span className="flex-1 text-sm font-bold text-[#3C83F6]">You</span>
-                            <span className="text-sm font-bold text-[#1A1C1E] dark:text-white">{userXp} XP</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-gray-200 dark:bg-[#2A2D35] flex items-center justify-center text-sm">
-                                👤
-                            </div>
-                            <span className="flex-1 text-sm text-[#1A1C1E] dark:text-gray-300">Sarah</span>
-                            <span className="text-sm font-bold text-[#1A1C1E] dark:text-white">850 XP</span>
-                        </div>
+                        {leaderboardUsers.length === 0 ? (
+                            <p className="text-sm text-[#75777F]">Chưa có dữ liệu xếp hạng.</p>
+                        ) : (
+                            leaderboardUsers.map((leaderboardUser) => {
+                                const isCurrentUser = leaderboardUser.id === currentUserId;
+
+                                return (
+                                    <div
+                                        key={leaderboardUser.id}
+                                        className={`flex items-center gap-3 ${
+                                            isCurrentUser
+                                                ? "bg-[#3C83F6]/5 dark:bg-[#3C83F6]/10 -mx-2 px-2 py-2 rounded-xl"
+                                                : ""
+                                        }`}
+                                    >
+                                        <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm ${
+                                            isCurrentUser
+                                                ? "bg-[#3C83F6] text-white"
+                                                : "bg-gray-200 dark:bg-[#2A2D35]"
+                                        }`}>
+                                            👤
+                                        </div>
+                                        <span className={`flex-1 text-sm ${
+                                            isCurrentUser
+                                                ? "font-bold text-[#3C83F6]"
+                                                : "text-[#1A1C1E] dark:text-gray-300"
+                                        }`}>
+                                            {isCurrentUser ? "You" : leaderboardUser.display_name}
+                                        </span>
+                                        <span className="text-sm font-bold text-[#1A1C1E] dark:text-white">
+                                            {leaderboardUser.total_xp} XP
+                                        </span>
+                                    </div>
+                                );
+                            })
+                        )}
                     </div>
                 </div>
 
-                {/* Super Lingua Promo */}
-                <div className="bg-gradient-to-br from-purple-500 to-blue-600 rounded-2xl p-6 text-center">
-                    <div className="w-11 h-11 rounded-full bg-white/20 flex items-center justify-center mx-auto mb-3 text-lg">
-                        💎
-                    </div>
-                    <h3 className="font-bold text-white mb-1">Try Super Lingua</h3>
-                    <p className="text-white/80 text-sm mb-4">
-                        No ads, unlimited hearts, and personalized practice.
-                    </p>
-                    <button className="w-full py-2.5 bg-white text-purple-600 font-bold rounded-xl hover:bg-gray-50 transition-colors text-sm">
-                        Start Free Trial
-                    </button>
-                </div>
             </div>
         </div>
     );
