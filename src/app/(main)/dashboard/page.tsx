@@ -61,16 +61,50 @@ export default function DashboardPage() {
                         setUserName(displayName);
                     }
 
-                    const { count: completedLessonsCount } = await supabase
+                    const { data: progressRows } = await supabase
                         .from("user_lesson_progress")
-                        .select("*", { count: "exact", head: true })
+                        .select("lesson_id")
                         .eq("user_id", user.id)
                         .eq("status", "completed");
+
+                    const { data: exerciseRows } = await supabase
+                        .from("exercises")
+                        .select("id, lesson_id");
+
+                    const { data: exerciseProgressRows } = await supabase
+                        .from("user_exercise_progress")
+                        .select("exercise_id")
+                        .eq("user_id", user.id);
+
+                    const completedLessonIds = new Set(
+                        (progressRows || [])
+                            .map((progress) => progress.lesson_id)
+                            .filter((lessonId): lessonId is string => typeof lessonId === "string")
+                    );
+                    const attemptedExerciseIds = new Set(
+                        (exerciseProgressRows || [])
+                            .map((progress) => progress.exercise_id)
+                            .filter((exerciseId): exerciseId is string => typeof exerciseId === "string")
+                    );
+                    const exerciseIdsByLesson = new Map<string, string[]>();
+
+                    for (const exercise of exerciseRows || []) {
+                        if (typeof exercise.lesson_id !== "string" || typeof exercise.id !== "string") continue;
+                        const exerciseIds = exerciseIdsByLesson.get(exercise.lesson_id) || [];
+                        exerciseIds.push(exercise.id);
+                        exerciseIdsByLesson.set(exercise.lesson_id, exerciseIds);
+                    }
+
+                    for (const [lessonId, exerciseIds] of exerciseIdsByLesson) {
+                        if (exerciseIds.length > 0 && exerciseIds.every((exerciseId) => attemptedExerciseIds.has(exerciseId))) {
+                            completedLessonIds.add(lessonId);
+                        }
+                    }
 
                     setStats({
                         totalXp: row.total_xp || 0,
                         streak: row.current_streak || 0,
-                        lessonsCompleted: completedLessonsCount || 0,
+                        lessonsCompleted: completedLessonIds.size,
                         level: row.current_level || row.level || row.cefr_level || "A1",
                         lastActiveDate: row.last_active_date || row.last_activity_date || row.updated_at || "",
                     });
