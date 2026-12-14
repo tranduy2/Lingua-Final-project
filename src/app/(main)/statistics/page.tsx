@@ -98,28 +98,18 @@ export default function StatisticsPage() {
                 setWeeklyXp(Array.from(daysMap.values()));
             }
 
-            // Fetch user weaknesses with grammar rule names + categories
-            const { data: weakData } = await supabase
-                .from("user_weaknesses")
-                .select(`
-                    error_count,
-                    last_tested_at,
-                    grammar_rules ( title, category )
-                `)
-                .eq("user_id", user.id)
-                .order("error_count", { ascending: false })
-                .limit(10);
+            // Fetch weaknesses from the server RPC so this view stays in sync
+            // with the Smart Review and exercise progress records.
+            const { data: adaptiveReview } = await supabase.rpc("get_adaptive_review");
+            const weakData = Array.isArray(adaptiveReview) ? adaptiveReview : [];
 
             if (weakData) {
                 const mapped: WeaknessData[] = weakData
                     .map((w: any) => {
-                        const gr = Array.isArray(w.grammar_rules)
-                            ? w.grammar_rules[0]
-                            : w.grammar_rules;
                         return {
-                            rule: gr?.title || "Unknown",
+                            rule: w.title || "Unknown",
                             count: w.error_count || 0,
-                            category: gr?.category || "other",
+                            category: w.category || "other",
                             lastTested: w.last_tested_at || "",
                         };
                     })
@@ -142,10 +132,7 @@ export default function StatisticsPage() {
                 }
                 // Count errors per category
                 for (const w of weakData as any[]) {
-                    const gr = Array.isArray(w.grammar_rules)
-                        ? w.grammar_rules[0]
-                        : w.grammar_rules;
-                    const cat = gr?.category || "other";
+                    const cat = w.category || "other";
                     if (categoryMap[cat]) {
                         categoryMap[cat].errors += w.error_count || 0;
                     }

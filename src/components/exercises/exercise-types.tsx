@@ -253,3 +253,118 @@ export function ListeningExercise({ exercise, onAnswer, disabled }: ExerciseProp
         </div>
     );
 }
+
+// ============================================
+// MATCHING EXERCISE
+// ============================================
+
+interface MatchPair {
+    left: string;
+    right: string;
+}
+
+export function MatchingExercise({ exercise, onAnswer, disabled }: ExerciseProps) {
+    const [selectedLeft, setSelectedLeft] = useState<string | null>(null);
+    const [matches, setMatches] = useState<Record<string, string>>({});
+
+    const pairs: MatchPair[] = [];
+    if (Array.isArray(exercise.options)) {
+        for (const rawPair of exercise.options) {
+            if (typeof rawPair !== "string") continue;
+            const commaIndex = rawPair.indexOf(",");
+            if (commaIndex > 0) {
+                pairs.push({
+                    left: rawPair.slice(0, commaIndex).trim(),
+                    right: rawPair.slice(commaIndex + 1).trim(),
+                });
+            }
+        }
+    }
+    if (pairs.length === 0) {
+        const values = exercise.correct_answer.split(",").map((value) => value.trim()).filter(Boolean);
+        for (let i = 0; i + 1 < values.length; i += 2) {
+            pairs.push({ left: values[i], right: values[i + 1] });
+        }
+    }
+
+    const [shuffledRights] = useState(() =>
+        [...pairs.map((pair) => pair.right)].sort(() => Math.random() - 0.5)
+    );
+
+    function selectRight(right: string) {
+        if (disabled || !selectedLeft) return;
+        if (Object.values(matches).includes(right)) return;
+        setMatches((current) => ({ ...current, [selectedLeft]: right }));
+        setSelectedLeft(null);
+    }
+
+    function removeMatch(left: string) {
+        if (disabled) return;
+        setMatches((current) => {
+            const next = { ...current };
+            delete next[left];
+            return next;
+        });
+    }
+
+    function handleSubmit() {
+        if (disabled || pairs.length === 0 || Object.keys(matches).length !== pairs.length) return;
+        onAnswer(JSON.stringify(matches));
+    }
+
+    return (
+        <div className="space-y-4">
+            <h2 className="text-xl font-semibold text-foreground">{exercise.question}</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                    {pairs.map((pair) => (
+                        <button
+                            key={pair.left}
+                            type="button"
+                            onClick={() => matches[pair.left] ? removeMatch(pair.left) : setSelectedLeft(pair.left)}
+                            disabled={disabled}
+                            className={`w-full min-h-12 px-4 py-3 rounded-xl border-2 text-left text-sm font-medium transition-colors ${
+                                matches[pair.left]
+                                    ? "border-green-500 bg-green-50 dark:bg-green-900/20"
+                                    : selectedLeft === pair.left
+                                    ? "border-primary bg-primary/10"
+                                    : "border-border bg-card hover:border-primary/50"
+                            }`}
+                        >
+                            {pair.left}
+                            {matches[pair.left] && (
+                                <span className="block mt-1 text-xs text-green-700 dark:text-green-400">
+                                    {matches[pair.left]}
+                                </span>
+                            )}
+                        </button>
+                    ))}
+                </div>
+                <div className="space-y-2">
+                    {shuffledRights.map((right) => {
+                        const isUsed = Object.values(matches).includes(right);
+                        return (
+                            <button
+                                key={right}
+                                type="button"
+                                onClick={() => selectRight(right)}
+                                disabled={disabled || isUsed}
+                                className="w-full min-h-12 px-4 py-3 rounded-xl border-2 border-border bg-card text-left text-sm font-medium hover:border-primary/50 disabled:opacity-50"
+                            >
+                                {right}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+            <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={disabled || pairs.length === 0 || Object.keys(matches).length !== pairs.length}
+                className="w-full h-12 bg-primary text-primary-foreground font-medium rounded-xl hover:opacity-90 disabled:opacity-50"
+            >
+                Check Answer
+            </button>
+        </div>
+    );
+}

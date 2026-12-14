@@ -33,9 +33,26 @@ interface Weakness {
     };
 }
 
+interface MasteryCategory {
+    name: string;
+    mastery: number;
+    color: string;
+    warn?: boolean;
+}
+
+interface RecentActivity {
+    lessonId: string;
+    title: string;
+    completedAt: string;
+    score: number;
+}
+
 export default function ProfilePage() {
     const [profile, setProfile] = useState<Profile | null>(null);
     const [weaknesses, setWeaknesses] = useState<Weakness[]>([]);
+    const [categories, setCategories] = useState<MasteryCategory[]>([]);
+    const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
+    const [xpToday, setXpToday] = useState(0);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -61,44 +78,104 @@ export default function ProfilePage() {
                 });
             }
 
-            const { data: weakData } = await supabase
-                .from("user_weaknesses")
-                .select("grammar_rule_id, error_count")
-                .eq("user_id", user.id)
-                .order("error_count", { ascending: false })
-                .limit(10);
-
-            if (weakData && weakData.length > 0) {
-                const grammarRuleIds = weakData
-                    .map((w: any) => w.grammar_rule_id)
-                    .filter(Boolean);
-
-                const { data: grammarRulesData } = await supabase
+            const [{ data: adaptiveReview }, { data: allRules }] = await Promise.all([
+                supabase.rpc("get_adaptive_review"),
+                supabase
                     .from("grammar_rules")
-                    .select("id, title, category")
-                    .in("id", grammarRuleIds);
+                    .select("id, title, category"),
+            ]);
 
-                const grammarRuleMap = new Map(
-                    (grammarRulesData || []).map((rule: any) => [rule.id, rule])
-                );
+            const mappedWeaknesses: Weakness[] = (Array.isArray(adaptiveReview) ? adaptiveReview : [])
+                .map((item: any) => ({
+                    grammar_rule_id: item.grammar_rule_id,
+                    error_count: item.error_count || 0,
+                    grammar_rules: {
+                        title: item.title || "Unknown Rule",
+                        category: item.category || "General",
+                    },
+                }))
+                .filter((item: Weakness) => item.grammar_rule_id);
 
-                const mappedWeaknesses: Weakness[] = weakData.map((item: any) => {
-                    const rule = grammarRuleMap.get(item.grammar_rule_id);
+            setWeaknesses(mappedWeaknesses);
 
-                    return {
-                        grammar_rule_id: item.grammar_rule_id,
-                        error_count: item.error_count,
-                        grammar_rules: {
-                            title: rule?.title || "Unknown Rule",
-                            category: rule?.category || "General",
-                        },
-                    };
-                });
-
-                setWeaknesses(mappedWeaknesses);
-            } else {
-                setWeaknesses([]);
+            const categoryTotals = new Map<string, { rules: number; errors: number }>();
+            for (const rule of allRules || []) {
+                const category = rule.category || "General";
+                const total = categoryTotals.get(category) || { rules: 0, errors: 0 };
+                total.rules += 1;
+                categoryTotals.set(category, total);
             }
+            for (const weakness of mappedWeaknesses) {
+                const category = weakness.grammar_rules.category || "General";
+                const total = categoryTotals.get(category) || { rules: 0, errors: 0 };
+                total.errors += weakness.error_count;
+                categoryTotals.set(category, total);
+            }
+
+            const masteryCategories: MasteryCategory[] = Array.from(categoryTotals.entries())
+                .map(([name, value]) => {
+                    const mastery = Math.max(
+                        0,
+                        Math.round((1 - value.errors / Math.max(value.rules * 5, 1)) * 100)
+                    );
+                    return {
+                        name,
+                        mastery,
+                        color: mastery < 50 ? "#D06A00" : mastery < 75 ? "#F59E0B" : "#3C83F6",
+                        warn: mastery < 50,
+                    };
+                })
+                .sort((a, b) => a.mastery - b.mastery)
+                .slice(0, 6);
+            setCategories(masteryCategories);
+
+            const today = new Date().toISOString().split("T")[0];
+            const sevenDaysAgo = new Date();
+            sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+            const weekStart = sevenDaysAgo.toISOString().split("T")[0];
+
+            const [{ data: dailyActivity }, { data: lessonProgress }] = await Promise.all([
+                supabase
+                    .from("user_daily_activity")
+                    .select("activity_date, xp_earned")
+                    .eq("user_id", user.id)
+                    .gte("activity_date", weekStart)
+                    .order("activity_date", { ascending: true }),
+                supabase
+                    .from("user_lesson_progress")
+                    .select("lesson_id, score, completed_at")
+                    .eq("user_id", user.id)
+                    .eq("status", "completed")
+                    .order("completed_at", { ascending: false })
+                    .limit(5),
+            ]);
+
+            setXpToday(
+                (dailyActivity || [])
+                    .filter((activity: any) => activity.activity_date === today)
+                    .reduce((sum: number, activity: any) => sum + (activity.xp_earned || 0), 0)
+            );
+
+            const lessonIds = (lessonProgress || []).map((item: any) => item.lesson_id).filter(Boolean);
+            let lessonTitleMap = new Map<string, string>();
+            if (lessonIds.length > 0) {
+                const { data: lessons } = await supabase
+                    .from("lessons")
+                    .select("id, title")
+                    .in("id", lessonIds);
+                lessonTitleMap = new Map(
+                    (lessons || []).map((lesson: any) => [lesson.id, lesson.title])
+                );
+            }
+
+            setRecentActivities(
+                (lessonProgress || []).map((item: any) => ({
+                    lessonId: item.lesson_id,
+                    title: lessonTitleMap.get(item.lesson_id) || "Completed lesson",
+                    completedAt: item.completed_at || "",
+                    score: item.score || 0,
+                }))
+            );
 
             setLoading(false);
         }
@@ -127,23 +204,10 @@ export default function ProfilePage() {
     };
     const levelLabel = levelLabels[levelInfo.level] || "Scholar";
 
-    // Grammar categories mastery (mock data based on weaknesses)
-    const categories = [
-        { name: "Verb Tenses", mastery: 80, color: "#3C83F6" },
-        { name: "Subject-Verb Agreement", mastery: 70, color: "#3C83F6" },
-        { name: "Prepositions", mastery: 30, color: "#D06A00", warn: true },
-        { name: "Articles (a, an, the)", mastery: 50, color: "#F59E0B" },
-    ];
-
-    // Weakness heatmap colors
-    const heatmapColors = [
-        "#3C83F6", "#3C83F6", "#3C83F6", "#6277A4", "#3C83F6", "#D06A00",
-        "#3C83F6", "#3C83F6", "#D06A00", "#F59E0B", "#6277A4", "#6277A4",
-        "#D06A00", "#F59E0B", "#6277A4", "#6277A4", "#6277A4", "#6277A4",
-    ];
-
     const topWeakness = weaknesses[0];
-    const overallMastery = Math.round(categories.reduce((sum, c) => sum + c.mastery, 0) / categories.length);
+    const overallMastery = categories.length
+        ? Math.round(categories.reduce((sum, c) => sum + c.mastery, 0) / categories.length)
+        : 0;
 
     return (
         <div className="max-w-6xl mx-auto px-4 py-8">
@@ -187,7 +251,7 @@ export default function ProfilePage() {
                             <div className="h-2 bg-[#E3E5E8] dark:bg-[#2A2D35] rounded-full overflow-hidden mb-2">
                                 <div className="h-full bg-[#3C83F6] rounded-full" style={{ width: `${levelInfo.progress}%` }} />
                             </div>
-                            <p className="text-sm text-green-500 font-medium">+350 today</p>
+                            <p className="text-sm text-green-500 font-medium">+{xpToday} XP today</p>
                         </div>
                     </div>
 
@@ -228,8 +292,8 @@ export default function ProfilePage() {
                             <p className="text-xs font-bold text-[#75777F] uppercase tracking-wider mb-3">Overall Mastery</p>
                             <div className="flex items-end gap-3 mb-6">
                                 <span className="text-5xl font-bold text-[#1A1C1E] dark:text-white">{overallMastery}%</span>
-                                <span className="text-xs font-medium bg-green-100 dark:bg-green-900/20 text-green-600 dark:text-green-400 px-2 py-1 rounded-lg mb-1">
-                                    📈 +5% this week
+                                <span className="text-xs font-medium bg-blue-100 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 px-2 py-1 rounded-lg mb-1">
+                                    Live from your results
                                 </span>
                             </div>
 
@@ -259,8 +323,13 @@ export default function ProfilePage() {
                                     <Link href="/statistics" className="text-xs font-bold text-[#3C83F6] hover:underline">View History</Link>
                                 </div>
                                 <div className="grid grid-cols-6 gap-2 mb-3">
-                                    {heatmapColors.map((color, i) => (
-                                        <div key={i} className="aspect-square rounded-lg cursor-pointer hover:scale-110 transition-transform" style={{ backgroundColor: color }} />
+                                    {(categories.length > 0 ? categories : [{ name: "No data", mastery: 0, color: "#6277A4" }]).map((category, i) => (
+                                        <div
+                                            key={`${category.name}-${i}`}
+                                            title={`${category.name}: ${category.mastery}% mastery`}
+                                            className="aspect-square rounded-lg cursor-pointer hover:scale-110 transition-transform"
+                                            style={{ backgroundColor: category.color }}
+                                        />
                                     ))}
                                 </div>
                                 <p className="text-xs text-[#75777F] mb-2">Click to practice specific rule</p>
@@ -283,7 +352,7 @@ export default function ProfilePage() {
                                         <p className="text-xs text-[#75777F] leading-relaxed mb-2">
                                             {topWeakness
                                                 ? `You've made ${topWeakness.error_count} errors. We recommend a focused session.`
-                                                : `You've made 12 errors with "in" vs "on" this week. We recommend a focused session.`}
+                                                : "No weak areas recorded yet. Complete exercises to build your personalized focus list."}
                                         </p>
                                         <Link href="/review" className="text-xs font-bold text-[#3C83F6] hover:underline">
                                             Start Practice Session →
@@ -302,33 +371,39 @@ export default function ProfilePage() {
                         </div>
 
                         <div className="space-y-3">
-                            <div className="flex items-center gap-4 bg-white dark:bg-[#1B1D24] border border-[#D4D6DB] dark:border-[#2E3039] rounded-2xl p-4">
-                                <div className="w-11 h-11 rounded-xl bg-[#3C83F6]/10 dark:bg-[#3C83F6]/20 flex items-center justify-center">
-                                    <span className="text-[#3C83F6]">📝</span>
+                            {recentActivities.length > 0 ? (
+                                recentActivities.map((activity) => (
+                                    <div
+                                        key={activity.lessonId}
+                                        className="flex items-center gap-4 bg-white dark:bg-[#1B1D24] border border-[#D4D6DB] dark:border-[#2E3039] rounded-2xl p-4"
+                                    >
+                                        <div className="w-11 h-11 rounded-xl bg-[#3C83F6]/10 dark:bg-[#3C83F6]/20 flex items-center justify-center">
+                                            <span className="text-[#3C83F6]">📚</span>
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="font-semibold text-[#1A1C1E] dark:text-white text-sm truncate">{activity.title}</p>
+                                            <p className="text-xs text-[#75777F]">
+                                                {activity.completedAt
+                                                    ? new Date(activity.completedAt).toLocaleString("en-US", {
+                                                        month: "short",
+                                                        day: "numeric",
+                                                        hour: "numeric",
+                                                        minute: "2-digit",
+                                                    })
+                                                    : "Completed"}
+                                            </p>
+                                        </div>
+                                        <div className="text-right">
+                                            <p className="font-bold text-[#1A1C1E] dark:text-white text-sm">Completed</p>
+                                            <p className="text-xs font-medium text-[#3C83F6]">+{activity.score} XP</p>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="text-center py-8 bg-white dark:bg-[#1B1D24] border border-[#D4D6DB] dark:border-[#2E3039] rounded-2xl">
+                                    <p className="text-sm text-[#75777F]">No completed lessons yet.</p>
                                 </div>
-                                <div className="flex-1">
-                                    <p className="font-semibold text-[#1A1C1E] dark:text-white text-sm">Mixed Tenses Quiz</p>
-                                    <p className="text-xs text-[#75777F]">2 hours ago • 20 Questions</p>
-                                </div>
-                                <div className="text-right">
-                                    <p className="font-bold text-[#1A1C1E] dark:text-white text-sm">18/20</p>
-                                    <p className="text-xs font-medium text-[#3C83F6]">+45 XP</p>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-4 bg-white dark:bg-[#1B1D24] border border-[#D4D6DB] dark:border-[#2E3039] rounded-2xl p-4">
-                                <div className="w-11 h-11 rounded-xl bg-[#3C83F6]/10 dark:bg-[#3C83F6]/20 flex items-center justify-center">
-                                    <span className="text-[#3C83F6]">💬</span>
-                                </div>
-                                <div className="flex-1">
-                                    <p className="font-semibold text-[#1A1C1E] dark:text-white text-sm">Speaking: Daily Routine</p>
-                                    <p className="text-xs text-[#75777F]">Yesterday • 5 Minutes</p>
-                                </div>
-                                <div className="text-right">
-                                    <p className="font-bold text-[#1A1C1E] dark:text-white text-sm">Good</p>
-                                    <p className="text-xs font-medium text-[#3C83F6]">+20 XP</p>
-                                </div>
-                            </div>
+                            )}
                         </div>
                     </div>
                 </div>

@@ -197,7 +197,7 @@ export default function LearnPage() {
                         <span className="font-bold text-[#1A1C1E] dark:text-gray-200">{streak || 12}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                        <span className="text-lg">💎</span>
+                        <span className="text-lg">⚡</span>
                         <span className="font-bold text-[#1A1C1E] dark:text-gray-200">{userXp || 0}</span>
                     </div>
                     <div className="flex items-center gap-1.5">

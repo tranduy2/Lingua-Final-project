@@ -10,6 +10,7 @@ import {
     FillInTheBlank,
     WordOrdering,
     ListeningExercise,
+    MatchingExercise,
 } from "@/components/exercises/exercise-types";
 import { GrammarCard } from "@/components/feedback/grammar-card";
 import { logUserWeakness } from "@/lib/api/weakness-tracker";
@@ -197,6 +198,7 @@ export default function LessonPage() {
             case "word_order": return "Put the words in order";
             case "listening": return "Listen and type";
             case "translation": return "Translate this sentence";
+            case "matching": return "Match the pairs";
             default: return "Complete the exercise";
         }
     };
@@ -249,7 +251,41 @@ export default function LessonPage() {
         setAiFeedback("");
         setAiDiff([]);
 
-        if (isTextBased) {
+        if (currentExercise.type === "matching") {
+            let matches: Record<string, string> = {};
+            try {
+                const parsed = JSON.parse(answer);
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    matches = parsed as Record<string, string>;
+                }
+            } catch {
+                matches = {};
+            }
+
+            const correctValues = currentExercise.correct_answer
+                .split(",")
+                .map((value) => value.trim())
+                .filter(Boolean);
+            let correct = Object.keys(matches).length === correctValues.length / 2;
+            if (correct) {
+                for (let i = 0; i + 1 < correctValues.length; i += 2) {
+                    if (matches[correctValues[i]]?.toLowerCase().trim() !== correctValues[i + 1].toLowerCase().trim()) {
+                        correct = false;
+                        break;
+                    }
+                }
+            }
+
+            setIsCorrect(correct);
+            if (correct) {
+                answeredCorrect = true;
+                setScore(score + 10);
+                setCorrectCount(correctCount + 1);
+            } else {
+                reviewNote = "Các cặp ghép chưa chính xác. Hãy ghép lại từng cụm sang nghĩa tương ứng.";
+                await updateHearts();
+            }
+        } else if (isTextBased) {
             // Use AI for text-based exercises
             setAiChecking(true);
 
@@ -589,19 +625,22 @@ export default function LessonPage() {
                     {!showResult && (
                         <>
                             {currentExercise.type === "multiple_choice" && (
-                                <MultipleChoice exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
+                                <MultipleChoice key={currentExercise.id} exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
                             )}
                             {currentExercise.type === "fill_blank" && (
-                                <FillInTheBlank exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
+                                <FillInTheBlank key={currentExercise.id} exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
                             )}
                             {currentExercise.type === "word_order" && (
-                                <WordOrdering exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
+                                <WordOrdering key={currentExercise.id} exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
                             )}
                             {currentExercise.type === "listening" && (
-                                <ListeningExercise exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
+                                <ListeningExercise key={currentExercise.id} exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
                             )}
                             {currentExercise.type === "translation" && (
-                                <FillInTheBlank exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
+                                <FillInTheBlank key={currentExercise.id} exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
+                            )}
+                            {currentExercise.type === "matching" && (
+                                <MatchingExercise key={currentExercise.id} exercise={currentExercise} onAnswer={handleAnswer} disabled={showResult} />
                             )}
                         </>
                     )}
